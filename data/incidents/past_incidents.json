@@ -1,0 +1,187 @@
+[
+  {
+    "id": "INC-101",
+    "date": "2026-06-14",
+    "service": "payment-service",
+    "title": "DB connection pool exhausted during analytics export",
+    "symptoms": [
+      "Timeout acquiring connection from pool (size=20, in_use=20)",
+      "POST /payments 503: database unavailable"
+    ],
+    "root_cause": "A scheduled analytics export job ran on the payment database and held 16 of 20 pool connections for its whole run, starving payment requests.",
+    "fix": "Moved the export job to a read replica with its own pool. Added an alert on pool usage above 80%.",
+    "tags": ["database", "connection-pool", "batch-job"]
+  },
+  {
+    "id": "INC-102",
+    "date": "2026-07-02",
+    "service": "payment-service",
+    "title": "DB pool exhausted by connection leak in refund handler",
+    "symptoms": [
+      "Timeout acquiring connection from pool (size=20, in_use=20)",
+      "POST /refunds 500: internal error"
+    ],
+    "root_cause": "The refund handler did not release its database connection when a validation error occurred, so connections leaked until the pool was empty. Pool usage grew slowly over hours.",
+    "fix": "Wrapped connection use in a context manager so it is always released. Restarted the service to clear leaked connections.",
+    "tags": ["database", "connection-pool", "code-bug"]
+  },
+  {
+    "id": "INC-103",
+    "date": "2026-05-21",
+    "service": "payment-service",
+    "title": "Card gateway timeouts during provider outage",
+    "symptoms": [
+      "Card gateway request timed out after 3000ms",
+      "Retrying card gateway call (attempt 3/3)",
+      "Card gateway latency p95=3100ms"
+    ],
+    "root_cause": "The external card gateway provider had a regional outage. Their status page confirmed elevated latency for 12 minutes.",
+    "fix": "No code change. Waited for provider recovery. Added a circuit breaker so requests fail fast instead of piling up retries.",
+    "tags": ["gateway", "timeout", "third-party"]
+  },
+  {
+    "id": "INC-104",
+    "date": "2026-08-09",
+    "service": "payment-service",
+    "title": "Gateway timeouts caused by internal DNS resolver",
+    "symptoms": [
+      "Card gateway request timed out after 3000ms",
+      "DNS lookup for gateway host took 2500ms"
+    ],
+    "root_cause": "Our internal DNS resolver was overloaded after a config change, so resolving the gateway hostname was slow. The provider itself was healthy.",
+    "fix": "Reverted the resolver config and enabled DNS caching in the service.",
+    "tags": ["gateway", "timeout", "dns", "infrastructure"]
+  },
+  {
+    "id": "INC-105",
+    "date": "2026-09-30",
+    "service": "payment-service",
+    "title": "KeyError after release v2.2.0 removed request field",
+    "symptoms": [
+      "Deployed payment-service release v2.2.0",
+      "KeyError: 'country' in build_charge_request",
+      "POST /payments 500: internal error"
+    ],
+    "root_cause": "Release v2.2.0 renamed the 'country' field in the request model, but build_charge_request still read the old key. Errors started right after the deploy.",
+    "fix": "Rolled back to v2.1.4, then fixed the field name and added a contract test for the charge request.",
+    "tags": ["deploy", "code-bug", "regression"]
+  },
+  {
+    "id": "INC-106",
+    "date": "2026-10-12",
+    "service": "payment-service",
+    "title": "500 errors after deploy with missing environment variable",
+    "symptoms": [
+      "Deployed payment-service release v2.3.0",
+      "KeyError: 'GATEWAY_API_URL' in load_settings",
+      "POST /payments 500: internal error"
+    ],
+    "root_cause": "Release v2.3.0 required a new environment variable that was not added to the production config.",
+    "fix": "Added the variable to production config and redeployed. Added a startup check that fails fast when required settings are missing.",
+    "tags": ["deploy", "configuration"]
+  },
+  {
+    "id": "INC-107",
+    "date": "2026-04-18",
+    "service": "payment-service",
+    "title": "Slow fraud scoring caused request timeouts",
+    "symptoms": [
+      "Fraud score request took 4200ms",
+      "POST /payments 504: upstream timeout"
+    ],
+    "root_cause": "The fraud service was scaled down to one instance by mistake and could not keep up with traffic.",
+    "fix": "Restored autoscaling minimum to three instances.",
+    "tags": ["fraud", "timeout", "capacity"]
+  },
+  {
+    "id": "INC-108",
+    "date": "2026-03-01",
+    "service": "payment-service",
+    "title": "Expired TLS certificate for gateway client",
+    "symptoms": [
+      "SSL: CERTIFICATE_VERIFY_FAILED calling card gateway",
+      "Card authorization failed for all orders"
+    ],
+    "root_cause": "The client certificate used for mutual TLS with the gateway expired. Renewal reminders went to a former employee.",
+    "fix": "Renewed the certificate and moved renewal to an automated job with alerts to the team channel.",
+    "tags": ["gateway", "tls", "certificate"]
+  },
+  {
+    "id": "INC-109",
+    "date": "2026-02-11",
+    "service": "payment-service",
+    "title": "Disk full on log volume",
+    "symptoms": [
+      "OSError: [Errno 28] No space left on device",
+      "Failed to write audit record"
+    ],
+    "root_cause": "Log rotation was disabled during a host migration, so logs filled the disk.",
+    "fix": "Re-enabled log rotation and added a disk usage alert at 85%.",
+    "tags": ["infrastructure", "disk"]
+  },
+  {
+    "id": "INC-110",
+    "date": "2026-07-25",
+    "service": "payment-service",
+    "title": "Memory leak caused repeated container restarts",
+    "symptoms": [
+      "Container killed: OOMKilled",
+      "Service restarted (restart_count=7)"
+    ],
+    "root_cause": "An in-memory cache of exchange rates had no size limit and grew until the container ran out of memory.",
+    "fix": "Replaced it with a bounded LRU cache.",
+    "tags": ["memory", "code-bug"]
+  },
+  {
+    "id": "INC-111",
+    "date": "2026-11-28",
+    "service": "payment-service",
+    "title": "Gateway rate limiting during flash sale",
+    "symptoms": [
+      "Card gateway returned 429 Too Many Requests",
+      "Retrying card gateway call (attempt 2/3)"
+    ],
+    "root_cause": "Traffic during a flash sale exceeded our contracted gateway rate limit, and immediate retries made it worse.",
+    "fix": "Added exponential backoff with jitter to retries and raised the contracted limit with the provider.",
+    "tags": ["gateway", "rate-limit", "traffic"]
+  },
+  {
+    "id": "INC-112",
+    "date": "2026-01-19",
+    "service": "payment-service",
+    "title": "Auth tokens rejected due to clock skew",
+    "symptoms": [
+      "JWT rejected: token issued in the future",
+      "POST /payments 401: unauthorized"
+    ],
+    "root_cause": "Time sync (NTP) stopped on two hosts, so their clocks drifted and tokens they checked looked invalid.",
+    "fix": "Restarted time sync and added a clock drift alert.",
+    "tags": ["infrastructure", "auth", "time"]
+  },
+  {
+    "id": "INC-113",
+    "date": "2026-08-30",
+    "service": "payment-service",
+    "title": "Duplicate charges from retries without idempotency key",
+    "symptoms": [
+      "Retrying card gateway call (attempt 2/3)",
+      "Duplicate charge detected for order"
+    ],
+    "root_cause": "Gateway retries did not send an idempotency key, so a timed-out request that had actually succeeded was charged again.",
+    "fix": "Added an idempotency key per order to every gateway call and refunded the duplicate charges.",
+    "tags": ["gateway", "retries", "code-bug"]
+  },
+  {
+    "id": "INC-114",
+    "date": "2026-10-27",
+    "service": "payment-service",
+    "title": "Table lock during database migration",
+    "symptoms": [
+      "Lock wait timeout exceeded on table payments",
+      "POST /payments 503: database unavailable"
+    ],
+    "root_cause": "A schema migration added an index without the online option, locking the payments table for 6 minutes during business hours.",
+    "fix": "Moved migrations to a maintenance window and required online index creation.",
+    "tags": ["database", "deploy", "migration"]
+  }
+]
