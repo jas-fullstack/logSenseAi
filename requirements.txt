@@ -1,0 +1,8 @@
+# LangChain's connector for Claude (gives us ChatAnthropic); also installs the official anthropic SDK
+langchain-anthropic
+# Runs our pipeline as a graph of steps (nodes), e.g. prepare -> analyze
+langgraph
+# Loads settings such as ANTHROPIC_API_KEY from the .env file
+python-dotenv
+# AWS SDK for reading CloudWatch logs (not used until later)
+boto3
