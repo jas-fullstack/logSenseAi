@@ -3,53 +3,57 @@
 Learning project: an AI incident intelligence platform (logs → incidents → similar past incidents → LLM root cause → dashboard).
 Stack, constraints and working style are in the original brief; key points are repeated below.
 
-Last session: 2026-12-07. **Resume at step 7 (finish checks), then step 8.**
+Last session: 2026-12-08 (moved from Windows to macOS). **Resume at step 8, part 3 (`analyze` node and graph wiring).**
 
 ## Done
 
 | Step | Files | Notes |
 |---|---|---|
 | 1. `.gitignore` | `.gitignore` | Ignores `.venv/`, `__pycache__/`, `.env`, `data/exports/`, `data/llm_cache/` |
-| 2. Requirements | `requirements.txt` | `langchain-anthropic`, `langgraph`, `python-dotenv`, `boto3`. The full `langchain` package was removed: we only need `langchain-core`, which comes with the others. |
-| 3. Virtual environment | `.venv/` (not committed), `requirements.lock.txt` | Python 3.14.6. Lock file lists the exact versions that worked. |
-| 4. Settings template | `.env.example` | **`.env` not created yet.** API key still to add. |
+| 2. Requirements | `requirements.txt` | `langchain-anthropic`, `langchain-ollama`, `langgraph`, `python-dotenv`, `boto3`. The full `langchain` package is not needed: `langchain-core` comes with the others. |
+| 3. Virtual environment | `.venv/` (not committed), `requirements.lock.txt` | Mac: Python 3.13.13 (Windows used 3.14.6). Lock file lists the exact versions that worked. |
+| 4. Settings | `.env.example`, `.env` (not committed) | `ANTHROPIC_API_KEY` and `LLM_PROVIDER` (`ollama` or `anthropic`). |
 | 5. Log generator | `sample_service/generate_logs.py` → `data/logs/payment-service-2026-11-03.jsonl` | 912 lines, 280 errors, 3 planted failures: DB pool exhausted (09:20), gateway timeout (09:55), bad deploy v2.4.0 KeyError (10:30). Seed 42, so output is the same every run. |
 | 6. Past incidents | `data/incidents/past_incidents.json` | 14 resolved incidents (INC-101 to INC-114): close matches, misleading matches (same symptom, different cause) and unrelated ones. Used for retrieval. |
-| 7. Claude wrapper (code written) | `pipeline/llm.py` | `ask_claude(system, prompt)`: Haiku 5.5, `max_tokens=1024`, effort `low`, 12,000-character prompt limit, disk cache in `data/llm_cache/` keyed by SHA-256 of the request. |
+| 7. LLM wrapper | `pipeline/llm.py` | `ask_claude(system, prompt)` (name kept for history; uses whichever provider is set). `LLM_PROVIDER=ollama` → local `llama3.1` (free, default); `anthropic` → Haiku 5.5, effort `low`. `max_tokens`/`num_predict` 1024, 12,000-character prompt limit, disk cache in `data/llm_cache/` keyed by SHA-256 of provider + model + settings + prompt. Smoke test passes with both. |
+| 8. Graph, parts 1–2 | `pipeline/graph.py` | `PipelineState` (TypedDict), `format_record()` (`HH:MM:SS LEVEL component: message`, cut to 300 chars, ~70% fewer tokens than raw JSON), `prepare` node (first 20 records + `omitted` count). |
 
 ## Next
 
-1. **Finish step 7**
-   - Create `.env`: `Copy-Item .env.example .env`, then `code .env` and paste your key. Optionally set a $5 spend limit in the Claude Console.
-   - Import check: `python -c "import pipeline.llm; print('import OK')"`
-   - Smoke test (first API call, under $0.0002): `python -m pipeline.llm`. Run it twice; the second run should say `(from cache: 0 tokens used)`.
-2. **Step 8:** `pipeline/graph.py`, a LangGraph pipeline with `prepare` and `analyze` nodes. `prepare` enforces at most 20 log lines, each cut to 300 characters.
-3. **Step 9:** grouping errors into incidents, then retrieval, then the evaluation script.
-   - Decision pending: Anthropic has no embeddings API. Choose a local `sentence-transformers` model or keyword search (TF-IDF) for retrieval. Then choose SQLite or pgvector.
-   - The correct answers for today's 3 failures go in `evals/`, **not** in `past_incidents.json`, so the evaluation stays fair.
-4. Later: FastAPI backend, React dashboard, CloudWatch through boto3 (dedicated read-only IAM user, one log group).
+1. **Step 8, rest**
+   - Part 3: `analyze` node (builds the prompt, calls `ask_claude`) and graph wiring (`StateGraph`, `add_node`, `add_edge`, `compile`).
+   - Part 4: demo. `load_records()` reads the 09:19–09:22 window from the log file and runs the whole graph: `python -m pipeline.graph`.
+2. **Step 9:** group errors into incidents, then retrieval, then the evaluation script.
+   - Retrieval is over **past incidents**, not raw logs (logs are searched by time window).
+   - Decision pending: Anthropic has no embeddings API. Choose a local `sentence-transformers` model or keyword search (TF-IDF). Then SQLite or pgvector. Leaning: sentence-transformers + SQLite.
+   - Add a `severity` field (critical / high / low) to the analysis; locally, print the alert email a critical incident *would* send.
+   - The correct answers for the 3 failures go in `evals/`, **not** in `past_incidents.json`, so the evaluation stays fair. Use it to compare llama3.1 with Claude.
+3. Later: FastAPI backend, React dashboard, CloudWatch through boto3 (dedicated read-only IAM user, one log group).
+4. **Alerts on AWS** (after CloudWatch; local first, then AWS):
+   - Stage 1, no code: CloudWatch Logs metric filter `{ ($.level = "ERROR") || ($.level = "CRITICAL") }` → alarm on a threshold (e.g. ≥ 10 in 5 min) → SNS topic → email. Needs more permissions than the read-only user.
+   - Stage 2: alarm → SNS → Lambda that reads the logs for that window, runs `graph.py` (one LLM call per incident), and emails the root cause only when severity is critical.
 
-## Resume checklist
+## Resume checklist (macOS)
 
-Work so far is on the branch `steps-1-to-7` (not yet merged into `master`).
-
-```powershell
-cd D:\logSenseAi\logSenseAi
-git switch steps-1-to-7
-.\.venv\Scripts\Activate.ps1
+```bash
+cd /Users/sanjeevkumar/Documents/ragProject/awsProject/logSenseAi
+source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
+ollama list                        # llama3.1 should be listed; the Ollama app must be running
+python -m pipeline.llm             # smoke test
 ```
 
-To merge into `master` later, open a pull request on GitHub from `steps-1-to-7`.
+Fresh machine: `python3 -m venv .venv`, activate, `pip install -r requirements.lock.txt`, `cp .env.example .env` and add the key, `ollama pull llama3.1`.
+VS Code: ⌘ + Shift + P → **Python: Select Interpreter** → `./.venv/bin/python`.
 
-Then tell Claude: *"Read PROGRESS.md and continue from step 7. Same teaching style as before."*
+Then tell Claude: *"Read PROGRESS.md and continue from where we left. Same teaching style as before."*
 
 ## Working style (from the brief)
 
-- One step at a time: say the file path and purpose, create the file, explain it line by line, explain new Python concepts.
-- Give the PowerShell command and the expected output after each step, and note when it differs from Linux. Wait for confirmation.
-- Estimate tokens before any API call. Use Claude only where a step needs it.
+- One step at a time, split into small parts: say the file path and purpose, write the part, explain it line by line, explain new Python concepts.
+- Give the terminal command and the expected output after each part (Mac commands now; note Windows differences). Wait for confirmation.
+- Estimate tokens before any paid API call. Use an LLM only where a step needs it; prefer Ollama while learning.
 - Small fixes over rewrites. Commit or push only when asked.
 
 ## Python concepts covered so far
 
-Imports, modules, constants, lists, tuples, dictionaries, tuple unpacking, functions, type hints, f-strings, `str.format`, loops and `range`, `lambda`, `with` blocks, `pathlib`, `json.dumps` / `json.load`, generator expressions, `if __name__ == "__main__"`, environment variables and `python-dotenv`, decorators (`@lru_cache`), hashing (SHA-256), `dict.get` with a default.
+Imports, modules, constants, lists, tuples, dictionaries, tuple unpacking, functions, type hints (incl. generics like `list[dict]`), f-strings (incl. `!r`), `str.format`, loops and `range`, `lambda`, `with` blocks, `pathlib` (incl. the `/` operator), `json.dumps` / `json.loads`, generator expressions, list comprehensions, string and list slicing, `if __name__ == "__main__"`, `python -m` and absolute imports, environment variables, `os.getenv` and `python-dotenv`, decorators (`@lru_cache`, singleton), keyword arguments, hashing (SHA-256), `str` vs `bytes`, method chaining, `dict.get` with a default, `x or {}`, `raise` / `ValueError`, early return, `TypedDict`, inheritance (`BaseChatModel`).
