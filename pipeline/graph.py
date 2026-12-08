@@ -1,100 +1,54 @@
-"""Step 8: the analysis pipeline as a LangGraph graph.
+"""Step 8: a small LangGraph pipeline.
 
     START -> prepare -> analyze -> END
 
-prepare: turns raw log records into at most 20 short lines (no API call).
-analyze: asks Claude for the likely root cause (one API call, cached).
-
-Run a demo on the 09:20 failure from the project root:
+Run from the project root:
     python -m pipeline.graph
 """
 
 import json
-from pathlib import Path
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from pipeline.llm import ask_claude
+from pipeline.llm import ask_llm
 
-MAX_LINES = 20         # never send more than 20 log lines to Claude
+LOG_FILE = "data/logs/payment-service-2026-11-03.jsonl"
+MAX_LINES = 20         # send at most 20 log lines to the LLM
 MAX_LINE_CHARS = 300   # cut each line to 300 characters
-LOG_FILE = Path("data/logs/payment-service-2026-11-03.jsonl")
+
+SYSTEM_PROMPT = "You are an SRE assistant. Find the most likely root cause of an incident from its logs. Only use what the logs show."
 
 
-class PipelineState(TypedDict):
-    """The data passed from node to node. Each node returns only the keys it sets."""
+class State(TypedDict):
+    """The data that moves through the graph."""
 
-    records: list[dict]   # input: raw log records (dicts from the .jsonl file)
-    lines: list[str]      # set by prepare: short, trimmed lines for the prompt
-    omitted: int          # set by prepare: how many records did not fit
-    analysis: str         # set by analyze: Claude's answer
-    input_tokens: int     # set by analyze
-    output_tokens: int    # set by analyze
-    cached: bool          # set by analyze: True when no API call was made
+    records: list[dict]  # input: log records from the file
+    lines: list[str]     # made by prepare
+    answer: str          # made by analyze
 
 
-def format_record(record: dict) -> str:
-    """One record -> 'HH:MM:SS LEVEL component: message', cut to MAX_LINE_CHARS."""
-    time = record.get("timestamp", "")[11:19]   # "2026-11-03T09:20:08.083Z" -> "09:20:08"
-    level = record.get("level", "?")
-    component = record.get("component", "?")
-    message = record.get("message", "")
-    line = f"{time} {level} {component}: {message}"
-    return line[:MAX_LINE_CHARS]
+def prepare(state: State) -> dict:
+    """Node 1: turn the first 20 records into short text lines."""
+    lines = []
+    for record in state["records"][:MAX_LINES]:
+        time = record["timestamp"][11:19]  # "2026-11-03T09:20:08.083Z" -> "09:20:08"
+        line = f"{time} {record['level']} {record['component']}: {record['message']}"
+        lines.append(line[:MAX_LINE_CHARS])
+    return {"lines": lines}
 
 
-def prepare(state: PipelineState) -> dict:
-    """Node 1: keep the first MAX_LINES records as short lines. No API call."""
-    records = state["records"]
-    kept = records[:MAX_LINES]
-    return {
-        "lines": [format_record(record) for record in kept],
-        "omitted": len(records) - len(kept),
-    }
-
-
-SYSTEM_PROMPT = (
-    "You are an SRE assistant. You read application logs from one incident "
-    "and explain the most likely root cause. Base every claim on the log lines given, "
-    "and say so if they are not enough to decide."
-)
-
-PROMPT_TEMPLATE = """Logs from one incident ({count} lines{omitted_note}):
-
-{lines}
-
-Answer in under 120 words, in exactly three parts:
-Root cause: ...
-Evidence: the log lines that show it
-Next step: one action to confirm or fix it"""
-
-
-def build_prompt(state: PipelineState) -> str:
-    """Put the prepared lines into the prompt template."""
-    omitted = state["omitted"]
-    omitted_note = f", {omitted} more not shown" if omitted else ""
-    return PROMPT_TEMPLATE.format(
-        count=len(state["lines"]),
-        omitted_note=omitted_note,
-        lines="\n".join(state["lines"]),
-    )
-
-
-def analyze(state: PipelineState) -> dict:
-    """Node 2: ask the LLM for the root cause (one call, cached)."""
-    answer = ask_claude(SYSTEM_PROMPT, build_prompt(state))
-    return {
-        "analysis": answer["text"],
-        "input_tokens": answer["input_tokens"],
-        "output_tokens": answer["output_tokens"],
-        "cached": answer["cached"],
-    }
+def analyze(state: State) -> dict:
+    """Node 2: send the lines to the LLM and keep its answer."""
+    logs = "\n".join(state["lines"])
+    prompt = f"Logs:\n{logs}\n\nAnswer in under 120 words with three parts: Root cause, Evidence, Next step."
+    answer = ask_llm(SYSTEM_PROMPT, prompt)
+    return {"answer": answer}
 
 
 def build_graph():
-    """Wire the nodes together: START -> prepare -> analyze -> END."""
-    graph = StateGraph(PipelineState)
+    """Connect the nodes: START -> prepare -> analyze -> END."""
+    graph = StateGraph(State)
     graph.add_node("prepare", prepare)
     graph.add_node("analyze", analyze)
     graph.add_edge(START, "prepare")
@@ -103,10 +57,10 @@ def build_graph():
     return graph.compile()
 
 
-def load_records(path: Path, start: str, end: str) -> list[dict]:
-    """Read the log records whose time (HH:MM:SS) is from start up to, not including, end."""
+def load_records(start: str, end: str) -> list[dict]:
+    """Read the log records between two times, e.g. "09:19:00" and "09:22:00"."""
     records = []
-    with path.open(encoding="utf-8") as f:
+    with open(LOG_FILE, encoding="utf-8") as f:
         for line in f:
             record = json.loads(line)
             time = record["timestamp"][11:19]
@@ -116,18 +70,12 @@ def load_records(path: Path, start: str, end: str) -> list[dict]:
 
 
 if __name__ == "__main__":
-    # Demo: the 09:20 failure (DB pool exhausted). Window starts a minute early to show normal traffic.
-    records = load_records(LOG_FILE, "09:19:00", "09:22:00")
-    print(f"Loaded {len(records)} records from {LOG_FILE}")
-
+    records = load_records("09:19:00", "09:22:00")  # the database failure at 09:20
     result = build_graph().invoke({"records": records})
 
-    print(f"Sent {len(result['lines'])} lines to the model ({result['omitted']} omitted):")
+    print(f"Sent {len(result['lines'])} of {len(records)} lines:")
     for line in result["lines"]:
         print("   ", line)
-    print("\n--- Analysis ---")
-    print(result["analysis"])
-    if result["cached"]:
-        print("\n(from cache: 0 tokens used)")
-    else:
-        print(f"\n({result['input_tokens']} input + {result['output_tokens']} output tokens)")
+
+    print("\n--- Answer ---")
+    print(result["answer"])
