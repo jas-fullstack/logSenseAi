@@ -8,3 +8,8 @@ python-dotenv
 boto3
 # LangChain's connector for local models run by Ollama (free, offline)
 langchain-ollama
+# Local vector database for past incidents (similar-incident search)
+chromadb
+# Web API (api/main.py) and the server that runs it
+fastapi
+uvicorn

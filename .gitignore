@@ -3,3 +3,4 @@ __pycache__/
 .env
 data/exports/
 data/llm_cache/
+data/chroma/
