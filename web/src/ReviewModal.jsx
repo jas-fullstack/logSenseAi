@@ -1,35 +1,6 @@
 import { useEffect, useState } from 'react'
-
-// Show "**bold**" parts of the LLM answer as bold text; everything else stays plain text.
-function Formatted({ text }) {
-  return text.split('\n').map((line, i) => (
-    <p key={i}>
-      {line.split(/\*\*(.+?)\*\*/).map((part, j) => (j % 2 === 1 ? <strong key={j}>{part}</strong> : part))}
-    </p>
-  ))
-}
-
-// Spinner with a seconds counter, so a long wait does not look like a frozen page.
-function Loader() {
-  const [seconds, setSeconds] = useState(0)
-
-  useEffect(() => {
-    const timer = setInterval(() => setSeconds((s) => s + 1), 1000)
-    return () => clearInterval(timer) // stop counting when the loader disappears
-  }, [])
-
-  return (
-    <div className="loader" role="status" aria-live="polite">
-      <div className="spinner" />
-      <div>
-        <div>Analyzing the logs around this one…</div>
-        <div className="loader-time">
-          {seconds}s, usually 30–60 seconds
-        </div>
-      </div>
-    </div>
-  )
-}
+import Chunks from './Chunks.jsx'
+import { Formatted, Loader } from './shared.jsx'
 
 // Popup that asks the API to review one log and shows the suggested solution.
 export default function ReviewModal({ log, onClose }) {
@@ -76,7 +47,7 @@ export default function ReviewModal({ log, onClose }) {
           {log.timestamp.slice(11, 19)} {log.level} {log.component}: {log.message}
         </p>
 
-        {!review && !error && <Loader />}
+        {!review && !error && <Loader text="Analyzing the logs around this one…" />}
 
         {error && <p className="error">Review failed: {error}</p>}
 
@@ -104,6 +75,8 @@ export default function ReviewModal({ log, onClose }) {
             </details>
           </>
         )}
+
+        <Chunks log={log} />
       </div>
     </div>
   )

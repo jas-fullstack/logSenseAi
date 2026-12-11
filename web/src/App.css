@@ -244,3 +244,117 @@ details pre {
     transform: rotate(360deg);
   }
 }
+
+/* Chunks section in the review popup */
+.chunks {
+  margin-top: 24px;
+  border-top: 1px solid #eee;
+}
+
+.chunks-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.modal .chunks-header h3 {
+  margin: 0;
+}
+
+.chunks-note {
+  color: #666;
+  font-size: 13px;
+}
+
+.chunk-card {
+  border: 1px solid #e4e7ec;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.chunk-card.selected {
+  border-color: #2f5fd0;
+  background: #f5f8ff;
+}
+
+.chunk-title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.chunk-badge {
+  font-size: 12px;
+  background: #2f5fd0;
+  color: white;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.chunk-meta {
+  color: #666;
+  font-size: 13px;
+  margin: 2px 0 6px;
+}
+
+.chunk-card pre {
+  background: #f7f7f8;
+  padding: 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  margin: 0;
+}
+
+button.review:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Question box on the main page */
+.ask {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid #e4e7ec;
+  border-radius: 8px;
+}
+
+.ask h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.ask-form {
+  display: flex;
+  gap: 10px;
+}
+
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+
+.ask-form button {
+  padding: 8px 18px;
+  font-size: 14px;
+  background: #2f5fd0;
+  color: white;
+  border: 1px solid #2f5fd0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ask-form button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ask .answer {
+  margin: 14px 0 10px;
+}

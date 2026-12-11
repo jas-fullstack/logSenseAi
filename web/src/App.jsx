@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import Ask from './Ask.jsx'
 import ReviewModal from './ReviewModal.jsx'
 
 // Calls GET /logs on FastAPI (through the Vite proxy) and returns { total, logs }.
@@ -59,6 +60,8 @@ export default function App() {
     <main>
       <h1>LogSense AI</h1>
       <p className="subtitle">payment-service logs, 2026-11-03 (UTC)</p>
+
+      <Ask />
 
       <form onSubmit={onSubmit} className="filters">
         <label>

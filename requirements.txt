@@ -13,3 +13,5 @@ chromadb
 # Web API (api/main.py) and the server that runs it
 fastapi
 uvicorn
+# Client for Qdrant, the vector database (in Docker) that stores our log chunks
+qdrant-client

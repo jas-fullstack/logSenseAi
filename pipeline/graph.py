@@ -1,16 +1,14 @@
 import json
-import re
 from datetime import datetime, timedelta
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from pipeline.chunks import distinct_lines
 from pipeline.incident_store import find_similar
 from pipeline.llm import ask_llm
 
 LOG_FILE = "data/logs/payment-service-2026-11-03.jsonl"
-MAX_LINES = 20         # send at most 20 log lines to the LLM
-MAX_LINE_CHARS = 300   # cut each line to 300 characters
 MINUTES_BEFORE = 10    # a review looks at the logs from 10 minutes before the chosen log...
 MINUTES_AFTER = 1      # ...until 1 minute after it
 
@@ -31,24 +29,7 @@ class State(TypedDict):
 
 def prepare(state: State) -> dict:
     ##Node 1: keep one line per distinct message (numbers ignored), with how often it repeated.
-    first = {}   # pattern -> first record with that pattern
-    counts = {}  # pattern -> how many records have that pattern
-    for record in state["records"]:
-        # "Timeout ... waited=5000ms" and "Timeout ... waited=5012ms" become the same pattern
-        pattern = (record["level"], record["component"], re.sub(r"\d+", "#", record["message"]))
-        if pattern not in first:
-            first[pattern] = record
-            counts[pattern] = 0
-        counts[pattern] += 1
-
-    lines = []
-    for pattern, record in list(first.items())[:MAX_LINES]:
-        time = record["timestamp"][11:19]
-        line = f"{time} {record['level']} {record['component']}: {record['message']}"[:MAX_LINE_CHARS]
-        if counts[pattern] > 1:
-            line += f"  (x{counts[pattern]})"
-        lines.append(line)
-    return {"lines": lines}
+    return {"lines": distinct_lines(state["records"])}
 
 
 def retrieve(state: State) -> dict:
